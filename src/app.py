@@ -5,14 +5,24 @@ A super simple FastAPI application that allows students to view and sign up
 for extracurricular activities at Mergington High School.
 """
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends, status
+from fastapi.security import HTTPBearer, HTTPAuthCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
 import os
 from pathlib import Path
+from models import LoginRequest, LoginResponse, UserResponse
+from auth import create_access_token, verify_token
+from database import authenticate_user, init_demo_user
 
 app = FastAPI(title="Mergington High School API",
               description="API for viewing and signing up for extracurricular activities")
+
+# Security
+security = HTTPBearer()
+
+# Initialize demo user for testing
+init_demo_user()
 
 # Mount the static files directory
 current_dir = Path(__file__).parent
@@ -81,6 +91,52 @@ activities = {
 @app.get("/")
 def root():
     return RedirectResponse(url="/static/index.html")
+
+
+@app.post("/auth/login", response_model=LoginResponse)
+def login(login_request: LoginRequest):
+    """
+    User login endpoint - accepts email and password, returns JWT token
+    
+    **Request Body:**
+    - `email`: User email address
+    - `password`: User password
+    
+    **Returns:**
+    - `access_token`: JWT token for authenticated requests
+    - `token_type`: Token type (Bearer)
+    - `user`: User information
+    
+    **Status Codes:**
+    - 200: Login successful
+    - 401: Invalid email or password
+    
+    **Example:**
+    ```json
+    {
+      "email": "demo@mergington.edu",
+      "password": "demo123"
+    }
+    ```
+    """
+    # Authenticate user
+    user = authenticate_user(login_request.email, login_request.password)
+    
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+    
+    # Create JWT token
+    access_token = create_access_token(data={"email": user["email"]})
+    
+    return LoginResponse(
+        access_token=access_token,
+        token_type="bearer",
+        user=UserResponse(**user)
+    )
 
 
 @app.get("/activities")
